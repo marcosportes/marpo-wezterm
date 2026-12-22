@@ -2,6 +2,8 @@
 
 My [WezTerm](https://wezfurlong.org/wezterm/) configuration.
 
+[Roadmap and project direction](ROADMAP.md)
+
 ![screenshot](screem.png)
 
 ## Install
