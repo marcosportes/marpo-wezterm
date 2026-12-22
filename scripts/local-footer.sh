@@ -37,6 +37,8 @@ level() { # percentage -> color
 . "$(dirname "$0")/footer-fit.sh"
 . "$(dirname "$0")/wezterm-usage.sh"
 
+. "$(dirname "$0")/footer-local-info.sh"
+cpu_sensor
 printf '\e[?25l' # hide cursor
 stty -echo -icanon 2>/dev/null
 trap 'printf "\e[?25h"' EXIT
@@ -95,7 +97,11 @@ prev_total='' prev_idle='' prev_rx='' prev_tx='' prev_time=''
 collect() {
   [ -r "$state" ] || exit 0
   local mode tty u
-  read -r mode tty _ <"$state"
+  local pid flags venv
+  {
+    read -r mode tty _
+    IFS=$'\t' read -r pid flags venv
+  } <"$state"
   [ "$mode" = local ] || exit 0
   u=$(fg_user "$tty") && [ -n "$u" ] && USER_NAME=$u
   BASE=$BG_DIM user_color=$ORANGE
@@ -157,6 +163,7 @@ collect() {
   sep; item "$(level "$disk_pct")" 󰋊 "$(human "$disk_used" "")" " / $(human "$disk_size" "")"
   sep; item "$AQUA" ↑ "$up_rate"
   sep; item "$BLUE" ↓ "$down_rate"
+  local_info
   wez_segs "$BASE" # at the far right
 }
 

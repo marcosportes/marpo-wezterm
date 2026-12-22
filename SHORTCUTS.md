@@ -88,9 +88,42 @@ counters, so it adds no traffic and runs nothing on the server. `Alt+↑↓` ski
 it is not saved in the session (it is recreated), and it closes when the
 connection ends.
 
-On narrow windows the footers (SSH and local) keep every item: secondary texts
-(totals, labels, hints) shrink first, then the values show only their first
-letters ("marpo-l…"), down to just the icons.
+### Additional footer fields
+
+On both footers, optional fields drop out from the right before core values
+are shortened. Existing footer processes keep their old code until recreated.
+Open a new tab after installation to see the changes.
+
+- SSH aliases matching the patterns in `footer_environments` in
+  `lua/custom/preferences.lua` show a colored environment label. The root
+  warning remains independent. The last eight TCP latency samples use
+  thresholds of 10, 25, 50, 80, 120, 200 and 400 ms. After 30 seconds without
+  sending or receiving data, `idle` shows TCP inactivity. Keepalives count
+  as traffic. Shared connections may lack per-pane counters.
+- Remote Linux metrics are **off by default**. To enable them, map an SSH
+  alias to its own existing absolute ControlMaster socket path in
+  `footer_sockets`. Use a dedicated socket per destination and account.
+  The socket determines which server runs the command. Every 30 seconds
+  each enabled footer requests a shell channel to read /proc and run df
+  for the root filesystem. CPU appears from the second sample. A missing
+  or failed socket hides these fields. No new login is attempted.
+- Local tabs show the foreground working directory's Git branch (`*` for
+  changes including untracked files), CPU temperature on supported Linux
+  sensors, Python virtual environment, Kubernetes context and non-default
+  Docker context when available. Toggle these via `footer_git`,
+  `footer_temperature` and `footer_context`. Git refreshes every 10 seconds
+  or on directory change. Context commands read local config once a minute.
+  Process environment detection sees variables inherited at program start.
+  For immediate Python activation/deactivation in interactive zsh, optionally
+  add this hook to ~/.zshrc:
+
+  ```zsh
+  autoload -Uz add-zsh-hook
+  marpo_footer_venv() {
+    printf '\033]1337;SetUserVar=MARPO_VENV=%s\007' "$(printf %s "${VIRTUAL_ENV:--}" | base64 -w0)"
+  }
+  add-zsh-hook precmd marpo_footer_venv
+  ```
 
 ## Notifications
 When a tab you are not looking at rings the bell (`long-command; printf '\a'`),
@@ -139,6 +172,8 @@ lua/
 scripts/
   ssh-reconnect.sh          SSH reconnect
   ssh-footer.sh             draws the SSH footer
+  footer-local-info.sh      Git, Python, contexts and temperature
+  footer-remote-info.sh     TCP history and optional remote metrics
   local-footer.sh           draws the local footer (CPU, RAM, disk, network)
   footer-fit.sh             shrinks the footers to the window width
   wezterm-usage.sh          WezTerm's own CPU/RAM, at the far right of the footers

@@ -15,6 +15,20 @@ return {
   weight_normal = 600, -- regular text
   weight_bold = 900,   -- text that programs request as bold
 
+  -- Footer rules match SSH aliases (Lua patterns, first match wins).
+  footer_environments = {
+    { '^prod[.-]', 'PROD' },
+    { '^staging[.-]', 'STG' },
+    { '^dev[.-]', 'DEV' },
+  },
+  -- Opt in per alias with an existing OpenSSH ControlMaster socket.
+  footer_sockets = {
+    -- ['prod-web'] = os.getenv('HOME') .. '/.ssh/cm-prod-web',
+  },
+  footer_git = true,
+  footer_temperature = true,
+  footer_context = true,
+
   -- Line spacing (1.0 = default)
   line_height = 1.0,
 }

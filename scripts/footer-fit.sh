@@ -10,6 +10,7 @@
 #     p  primary text (names, values)
 #     s  secondary text, shrinks first
 #     g  gap/separator, replaced by <compact> when space is very tight
+#     o  optional field, hidden whole before primary values shrink
 #   seg_right   segments added after it go to the far right of the footer
 
 # ${#var} must count characters, not bytes
@@ -25,6 +26,12 @@ sty() { printf '\e[0;48;2;%s;38;2;%s%sm' "$1" "$2" "${3:+;1}"; }
 
 seg_reset() { SK=() SS=() ST=() SA=() SEG_RIGHT=-1; }
 seg() { SK+=("$1") SS+=("$2") ST+=("$3") SA+=("${4-}"); }
+# Restrict dynamic labels to printable single-cell characters.
+extra() {
+  local LC_ALL=C label=$2
+  label=${label//[^[:print:]]/?}
+  [ -n "$label" ] && seg o "$(sty "$BASE" "$1")" "  ${label:0:36}"
+}
 seg_right() { SEG_RIGHT=${#SK[@]}; }
 seg_reset
 
@@ -36,6 +43,7 @@ seg_width() {
   for ((i = $4; i < $5; i++)); do
     n=${#ST[i]}
     case ${SK[i]} in
+      o) ((i >= optional_end)) && n=0 ;;
       p) ((n > $1)) && n=$1 ;;
       s) ((n > $2)) && n=$2 ;;
       g) (($3)) && n=${#SA[i]} ;;
@@ -63,6 +71,7 @@ seg_piece() {
   local cap
   PIECE=${ST[$1]}
   case ${SK[$1]} in
+    o) (($1 >= optional_end)) && PIECE=; return ;;
     p) cap=$cp ;;
     s) cap=$cs ;;
     g) ((compact)) && PIECE=${SA[$1]}; return ;;
@@ -90,6 +99,7 @@ seg_render() {
 fit_draw() {
   local cols=$1 base=$2 max=0 t avail cp cs compact=0 n right left_end
   n=${#SK[@]}
+  local optional_end=$n j
   left_end=$n
   ((SEG_RIGHT >= 0)) && left_end=$SEG_RIGHT
   for t in "${ST[@]}"; do ((${#t} > max)) && max=${#t}; done
@@ -97,6 +107,13 @@ fit_draw() {
   ((SEG_RIGHT >= 0)) && ((avail--)) # at least one cell between left and right
   cp=$max cs=$max
 
+  # Prefer new fields over totals and hints, but never crowd out core values.
+  seg_width "$cp" 0 0 0 "$n"
+  for ((j=n-1; j>=0 && SEG_W>avail; j--)); do
+    [[ ${SK[j]} == o ]] || continue
+    optional_end=$j
+    ((SEG_W -= ${#ST[j]}))
+  done
   seg_width "$cp" "$cs" 0 0 "$n"
   if ((SEG_W > avail)); then
     fit_cap s "$max" 0 # 1. secondary texts

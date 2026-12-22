@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Footer bar of an SSH tab (runs in a 1-row pane created by plugins/ssh_info.lua).
 # Usage: ssh-footer.sh <state file>
-# The state file holds one tab-separated line written by WezTerm:
+# The state file holds two tab-separated lines written by WezTerm:
 #   <pid> <alias> <user> <ip> <port>
+#   <environment> <control socket>
 # <pid> is ssh itself or the ssh-reconnect.sh wrapper that runs it.
 # Exits (closing the pane) once that process is gone.
 state=$1
@@ -37,6 +38,7 @@ duration() { # seconds -> 2h03m
 }
 
 . "$(dirname "$0")/footer-fit.sh"
+. "$(dirname "$0")/footer-remote-info.sh"
 . "$(dirname "$0")/wezterm-usage.sh"
 
 printf '\e[?25l' # hide cursor
@@ -65,6 +67,11 @@ sep() { seg g "$sep_s" " │ " "│"; }
 # Host (background $1), then user, IP and port each in their own block
 addr() {
   block "$1" 󰒋 "$alias"
+  if [[ $environment =~ ^[a-zA-Z0-9_-]{1,12}$ && $environment != - ]]; then
+    local tint=$PURPLE
+    case $environment in PROD) tint=$RED ;; STG) tint=$ORANGE ;; DEV) tint=$GREEN ;; esac
+    seg p "$(sty "$tint" "$BG_DIM" b)" " $environment "
+  fi
   [ -n "$user" ] && block "$user_color" $'\uf007' "$user"
   block "$YELLOW" 󰩟 "$ip"
   block "$BLUE" 󰒍 "$port"
@@ -76,7 +83,12 @@ auth_sp='' auth_time='' pending_since='' prev_retrans=0
 
 collect() {
   [ -r "$state" ] || exit 0
-  IFS=$'\t' read -r pid alias user ip port <"$state"
+  local environment socket
+  {
+    IFS=$'\t' read -r pid alias user ip port
+    IFS=$'\t' read -r environment socket
+  } <"$state"
+  [[ $pid =~ ^[1-9][0-9]*$ ]] || exit 0
   kill -0 "$pid" 2>/dev/null || exit 0
   wezterm_usage # drawn at the far right by draw()
 
@@ -115,6 +127,7 @@ collect() {
   # the footer being recreated.
   local first=0
   if [ "$auth_sp" != "$sp" ]; then
+    history='' prev_sent='' up_rate='' down_rate=''
     auth_sp=$sp auth_time='' pending_since='' prev_retrans=0 first=1
     [ -r "$state.auth" ] && read -r a t <"$state.auth" && [ "$a" = "$sp" ] && auth_time=$t
   fi
@@ -171,6 +184,7 @@ collect() {
     ((ms >= 80 || jit >= 50)) && color=$YELLOW
     ((ms >= 200 || jit >= 150)) && color=$RED
     sep; item "$color" 󰓅 "${ms} ms" " ±${jit}"
+    [[ -n $rtt ]] && latency_history
     # retransmitted segments: packet loss on the way
     if ((${retrans:-0} > 0)); then
       local rcolor=$GRAY
@@ -182,6 +196,11 @@ collect() {
     # shared connection (ControlMaster): the socket belongs to the master
     sep; item "$PURPLE" 󰌘 "shared connection" "" "$FG_DIM"
   fi
+  if [[ -n $lastrcv && -n $lastsnd ]] && ((lastrcv >= 30000 && lastsnd >= 30000)); then
+    local quiet=$((lastrcv < lastsnd ? lastrcv : lastsnd))
+    extra "$GRAY" "idle $(duration $((quiet / 1000)))"
+  fi
+  remote_info
   wez_segs "$BASE" # at the far right
 }
 

@@ -9,6 +9,7 @@ local act = wezterm.action
 local ssh = require 'plugins.ssh'
 local appearance = require 'core.appearance'
 
+local prefs = require 'custom.preferences'
 local M = {}
 
 -- ssh argv -> resolved target; `ssh -G` runs once per connection
@@ -64,11 +65,10 @@ local written = {} -- state file -> last line written
 
 local function write_state(path, line)
   if written[path] == line then return end
-  local f = io.open(path, 'w')
+  local f = io.open(path .. '.tmp', 'w')
   if not f then return end
   f:write(line .. '\n')
-  f:close()
-  written[path] = line
+  if f:close() and os.rename(path .. '.tmp', path) then written[path] = line end
 end
 
 local LOCAL_HOST = wezterm.hostname()
@@ -132,9 +132,16 @@ local function sync_footer(window)
   if target then
     local pid = foreground_pid(target)
     if not pid then return end
+    -- Keep the first line compatible with already running footer panes.
+    local alias = t.alias or '?'
+    local env = '-'
+    for _, rule in ipairs(prefs.footer_environments or {}) do
+      if alias:lower():match(rule[1]) then env = rule[2] break end
+    end
+    local socket = (prefs.footer_sockets or {})[alias] or '-'
     write_state(path, table.concat({
-      pid, t.alias or '?', remote_user(target) or t.user or '', t.ip or t.hostname or '?', t.port or '22',
-    }, '\t'))
+      pid, alias, remote_user(target) or t.user or '?', t.ip or t.hostname or '?', t.port or '22',
+    }, '\t') .. '\n' .. env .. '\t' .. socket)
     script = M.script
   else
     -- no ssh in this tab: footer with this machine's stats
@@ -144,7 +151,12 @@ local function sync_footer(window)
     end
     -- the tty lets the script see who runs the foreground program (su, sudo -i)
     local ok_tty, tty = pcall(function() return target:get_tty_name() end)
-    write_state(path, 'local\t' .. (ok_tty and tty or ''))
+    local flags = (prefs.footer_git and 'g' or '') .. (prefs.footer_temperature and 't' or '')
+      .. (prefs.footer_context and 'c' or '')
+    local vars = prefs.footer_context and target:get_user_vars() or {}
+    local venv = (vars.MARPO_VENV or ''):gsub('%c', '')
+    write_state(path, 'local\t' .. (ok_tty and tty or '') .. '\n'
+      .. table.concat({ foreground_pid(target) or 0, '-' .. flags, venv }, '\t'))
     script = M.local_script
   end
 
