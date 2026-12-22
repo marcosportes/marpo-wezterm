@@ -166,21 +166,32 @@ end
 -- The window rarely fits a whole number of rows; WezTerm leaves the leftover
 -- pixels below the last row, i.e. under the footer. Move them to the top
 -- padding so the footer row touches the bottom edge.
+-- A tab can also end up taller than the window (split before the window had
+-- its final size, e.g. while the session is restored) and WezTerm never fixes
+-- it: the footer is then drawn below the bottom edge. Changing the padding
+-- makes WezTerm resize the tab to the window; the next update puts it back.
 local function flush_footer(window)
-  local ok, top = pcall(function()
+  local overrides = window:get_config_overrides() or {}
+  local cur = overrides.window_padding or appearance.padding
+  local ok, top, overflow = pcall(function()
     local pad = appearance.padding
     local d = window:active_pane():get_dimensions()
     local cell = math.floor(d.pixel_height / d.viewport_rows)
+    local win_h = window:get_dimensions().pixel_height
     -- the retro tab bar is one terminal cell high
-    local free = window:get_dimensions().pixel_height - pad.top - pad.bottom - cell
-    return pad.top + free % cell
+    local free = win_h - pad.top - pad.bottom - cell
+    local rows = math.floor((win_h - cur.top - cur.bottom - cell) / cell)
+    local bottom = 0
+    for _, p in ipairs(window:active_tab():panes_with_info()) do
+      bottom = math.max(bottom, p.top + p.height)
+    end
+    return pad.top + free % cell, bottom > rows
   end)
   if not ok or not top then return end
   local pad = {}
   for k, v in pairs(appearance.padding) do pad[k] = v end
   pad.top = top
-  local overrides = window:get_config_overrides() or {}
-  local cur = overrides.window_padding or appearance.padding
+  if overflow and cur.top == top then pad.top = top + 1 end
   local same = true
   for k, v in pairs(pad) do
     if cur[k] ~= v then same = false end
