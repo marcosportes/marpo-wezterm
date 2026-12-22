@@ -16,10 +16,10 @@ local commands = {
   { 'Alt+X', 'SSH host picker' },
   { 'Alt+L', 'Launch menu' },
   { 'Alt+T', 'New tab' },
-  { 'Alt+W', 'Close tab (asks first)' },
+  { 'Alt+W', 'Close tab (asks first; not if locked)' },
   { 'Alt+R', 'Reconnect the SSH pane' },
   { 'Alt+I', 'Copy IP, IP:port or ssh command' },
-  { 'F2', 'Rename the tab and pick a color' },
+  { 'F2', 'Tab options: name, color, pin, lock' },
   { 'Shift+F2', 'Change only the tab color' },
   { 'Ctrl+Tab', 'Next tab' },
   { 'Ctrl+Shift+Tab', 'Previous tab' },
@@ -44,7 +44,7 @@ local commands = {
   { 'Ctrl+Shift+P', 'Command palette' },
   { 'Alt+S', 'Save the session now' },
   { 'Ctrl+Shift+R', 'Reload the config' },
-  { 'Enter / s / q', 'SSH dropped: reconnect, local shell, close' },
+  { 'Enter / q', 'SSH dropped: reconnect, close' },
   { 'On startup', 'Ask to update and list the pending commit messages' },
 }
 

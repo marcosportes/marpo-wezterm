@@ -1,7 +1,7 @@
 -- ============================================
 -- SESSION RESTORE (Tabby style)
 -- ============================================
--- Periodically saves windows/tabs/splits (directory, title, color, SSH connections)
+-- Periodically saves windows/tabs/splits (directory, title, color, pin, lock, SSH connections)
 -- to ~/.local/share/wezterm/session.json and reopens everything when WezTerm starts.
 local wezterm = require 'wezterm'
 local ssh = require 'plugins.ssh'
@@ -100,7 +100,14 @@ local function tab_state(tab)
     if not ssh.is_footer(p.pane) then table.insert(panes, p) end
   end
   if #panes == 0 then return nil end
-  return { title = tab:get_title(), color = tabs.get_color(tab:tab_id()), tree = build_tree(panes) }
+  local id = tab:tab_id()
+  return {
+    title = tab:get_title(),
+    color = tabs.get_color(id),
+    pinned = tabs.is_pinned(id) or nil,
+    locked = tabs.is_locked(id) or nil,
+    tree = build_tree(panes),
+  }
 end
 
 function M.save()
@@ -227,6 +234,8 @@ local function restore(state)
         if active.pane then active.pane:activate() end
         if t.title and t.title ~= '' then tab:set_title(t.title) end
         if t.color then tabs.set_color(tab:tab_id(), t.color) end
+        if t.pinned then tabs.set_pinned(tab:tab_id(), true) end
+        if t.locked then tabs.set_locked(tab:tab_id(), true) end
       end)
       if not ok then wezterm.log_error('session.lua: failed to restore tab ' .. i .. ': ' .. tostring(err)) end
     end

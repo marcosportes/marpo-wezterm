@@ -8,6 +8,7 @@
 local wezterm = require 'wezterm'
 local act = wezterm.action
 local ssh = require 'plugins.ssh'
+local tabs = require 'plugins.tabs'
 
 local M = {}
 
@@ -44,9 +45,10 @@ local function pane_dir(dir)
 end
 
 -- Always asks before closing the tab (the built-in `confirm` skips the
--- prompt when only a shell is running)
+-- prompt when only a shell is running); a locked tab is not closed
 local function close_tab_confirm()
   return wezterm.action_callback(function(window, pane)
+    if tabs.refuse_close(window) then return end
     window:perform_action(act.InputSelector {
       title = 'Close this tab?',
       choices = {
@@ -59,6 +61,18 @@ local function close_tab_confirm()
         end
       end),
     }, pane)
+  end)
+end
+
+-- Closes the pane. The last one takes the tab with it, so a locked tab keeps it.
+local function close_pane()
+  return wezterm.action_callback(function(window, pane)
+    local count = 0
+    for _, p in ipairs(window:active_tab():panes()) do
+      if not ssh.is_footer(p) then count = count + 1 end
+    end
+    if count <= 1 and tabs.refuse_close(window) then return end
+    window:perform_action(act.CloseCurrentPane { confirm = true }, pane)
   end)
 end
 
@@ -87,17 +101,22 @@ function M.apply(config)
     -- ===== TABS =====
     key('ALT', 't', act.SpawnTab 'CurrentPaneDomain'),
     key('ALT', 'w', close_tab_confirm()),
+    -- WezTerm's own close keys, which would ignore the lock
+    key('CTRL|SHIFT', 'w', close_tab_confirm()),
+    key('SUPER', 'w', close_tab_confirm()),
     key('CTRL', 'Tab', act.ActivateTabRelative(1)),
     key('CTRL|SHIFT', 'Tab', act.ActivateTabRelative(-1)),
 
     -- ===== MOVE TAB (hold Ctrl+Shift and tap the arrows) =====
-    key('CTRL|SHIFT', 'LeftArrow', act.MoveTabRelative(-1)),
-    key('CTRL|SHIFT', 'RightArrow', act.MoveTabRelative(1)),
+    key('CTRL|SHIFT', 'LeftArrow', tabs.move_action(-1)),
+    key('CTRL|SHIFT', 'RightArrow', tabs.move_action(1)),
+    key('CTRL|SHIFT', 'PageUp', tabs.move_action(-1)),
+    key('CTRL|SHIFT', 'PageDown', tabs.move_action(1)),
 
     -- ===== SPLITS/PANES =====
     key('ALT', '\\', ssh.split_action(act.SplitHorizontal)),
     key('ALT', '-', ssh.split_action(act.SplitVertical)),
-    key('ALT', 'q', act.CloseCurrentPane { confirm = true }),
+    key('ALT', 'q', close_pane()),
 
     -- ===== PANE / TAB NAVIGATION (Left/Right fall through to tabs) =====
     key('ALT', 'LeftArrow', pane_or_tab('Left', -1)),

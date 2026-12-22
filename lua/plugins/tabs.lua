@@ -1,9 +1,11 @@
 -- ============================================
--- TABS: name + color (Tabby style)
+-- TABS: name, color, pin and lock (Tabby style)
 -- ============================================
--- F2 renames the tab and then offers 12 colors; Shift+F2 changes only the color.
--- The color is kept in wezterm.GLOBAL (survives config reloads) and is saved
--- in the session by session.lua.
+-- F2 opens the tab options; Shift+F2 goes straight to the color.
+--   pinned: the tab stays in the first positions, after the ones pinned before
+--   locked: the shortcuts that would close the tab show a warning instead
+-- Color, pin and lock are kept in wezterm.GLOBAL (survives config reloads) and
+-- are saved in the session by session.lua.
 local wezterm = require 'wezterm'
 local act = wezterm.action
 local themes = require 'core.themes'
@@ -94,6 +96,60 @@ function M.set_color(tab_id, hex)
   wezterm.GLOBAL[key(tab_id)] = hex or ''
 end
 
+-- ---------- Pin and lock ----------
+
+M.pin_icon = '󰐃'
+M.lock_icon = '󰌾'
+
+local function pin_key(tab_id) return 'tabpin_' .. tostring(tab_id) end
+local function lock_key(tab_id) return 'tablock_' .. tostring(tab_id) end
+
+function M.is_pinned(tab_id) return wezterm.GLOBAL[pin_key(tab_id)] == true end
+function M.is_locked(tab_id) return wezterm.GLOBAL[lock_key(tab_id)] == true end
+
+-- Only sets the flag; the session restore opens the tabs already in order
+function M.set_pinned(tab_id, on) wezterm.GLOBAL[pin_key(tab_id)] = on and true or false end
+function M.set_locked(tab_id, on) wezterm.GLOBAL[lock_key(tab_id)] = on and true or false end
+
+-- Pins or unpins and moves the tab to the border between the two groups:
+-- last of the pinned ones, or first of the others
+local function toggle_pin(window, pane, tab)
+  local id = tab:tab_id()
+  local others = 0
+  for _, t in ipairs(window:mux_window():tabs()) do
+    if t:tab_id() ~= id and M.is_pinned(t:tab_id()) then others = others + 1 end
+  end
+  M.set_pinned(id, not M.is_pinned(id))
+  tab:activate() -- MoveTab acts on the active tab
+  window:perform_action(act.MoveTab(others), pane)
+end
+
+-- Moves the tab one position without mixing pinned and unpinned tabs
+function M.move_action(delta)
+  return wezterm.action_callback(function(window, pane)
+    local infos = window:mux_window():tabs_with_info()
+    local from, any_pinned
+    for i, info in ipairs(infos) do
+      if info.is_active then from = i end
+      if M.is_pinned(info.tab:tab_id()) then any_pinned = true end
+    end
+    if any_pinned and from then
+      local to = infos[from + delta]
+      if not to or M.is_pinned(to.tab:tab_id()) ~= M.is_pinned(infos[from].tab:tab_id()) then return end
+    end
+    window:perform_action(act.MoveTabRelative(delta), pane)
+  end)
+end
+
+-- True (and warns) when the active tab is locked. Asked by the shortcuts that
+-- close tabs (core/keymaps.lua).
+function M.refuse_close(window)
+  if not M.is_locked(window:active_tab():tab_id()) then return false end
+  window:toast_notification('WezTerm',
+    M.lock_icon .. ' This tab is locked. Press F2 (tab options) to unlock it.', nil, 4000)
+  return true
+end
+
 -- ---------- Tab rendering ----------
 
 local function tab_title(tab)
@@ -108,6 +164,8 @@ function M.format_tab_title(tab, tabs, _, _, hover, max_width)
   local width = width_for(tab, tabs, max_width)
   local inner = math.max(1, width - 3) -- left + right padding + color stripe
   local text = (tab.tab_index + 1) .. ': ' .. tab_title(tab)
+  if M.is_locked(tab.tab_id) then text = M.lock_icon .. ' ' .. text end
+  if M.is_pinned(tab.tab_id) then text = M.pin_icon .. ' ' .. text end
   -- bell rung while the tab was in the background (plugins/notify.lua)
   if tab.is_active then
     notify.clear_bell(tab.tab_id)
@@ -147,7 +205,8 @@ end
 
 -- ---------- Color picker ----------
 
-local function color_picker(window, pane, tab)
+-- `done(window, pane)`, if given, runs after a choice or Esc
+local function color_picker(window, pane, tab, done)
   local current = M.get_color(tab:tab_id())
   local choices = {
     { id = 'none', label = '     No color' .. (current == nil and '  ✓' or '') },
@@ -168,26 +227,59 @@ local function color_picker(window, pane, tab)
     title = 'Tab color',
     description = 'Key/↑↓ + Enter selects · Esc keeps the current color',
     choices = choices,
-    action = wezterm.action_callback(function(_, _, id)
-      if not id then return end
-      M.set_color(tab:tab_id(), id ~= 'none' and id or nil)
+    action = wezterm.action_callback(function(w, p, id)
+      if id then M.set_color(tab:tab_id(), id ~= 'none' and id or nil) end
+      if done then done(w, p) end
     end),
   }, pane)
 end
 
--- F2: rename and pick a color
-function M.rename_action()
+-- ---------- Tab options ----------
+
+local function rename_prompt(window, pane, tab, done)
+  window:perform_action(act.PromptInputLine {
+    description = 'Tab name (empty = automatic) · Esc cancels',
+    initial_value = tab:get_title(),
+    action = wezterm.action_callback(function(w, p, line)
+      if line ~= nil then tab:set_title(line) end
+      done(w, p)
+    end),
+  }, pane)
+end
+
+-- Comes back after each choice, so several options can be changed in a row
+local function options_menu(window, pane, tab)
+  local id = tab:tab_id()
+  local function reopen(w, p) options_menu(w, p, tab) end
+  window:perform_action(act.InputSelector {
+    title = 'Tab options',
+    description = 'Tab options · Key/↑↓ + Enter selects · Esc closes',
+    choices = {
+      { id = 'rename', label = '󰏫  Rename' },
+      { id = 'color', label = '󰏘  Color' },
+      { id = 'pin', label = M.pin_icon .. '  ' .. (M.is_pinned(id) and 'Unpin  ✓ pinned' or 'Pin to the first positions') },
+      { id = 'lock', label = M.lock_icon .. '  ' .. (M.is_locked(id) and 'Unlock  ✓ locked' or 'Lock (cannot be closed)') },
+    },
+    action = wezterm.action_callback(function(w, p, choice)
+      if choice == 'rename' then
+        rename_prompt(w, p, tab, reopen)
+      elseif choice == 'color' then
+        color_picker(w, p, tab, reopen)
+      elseif choice == 'pin' then
+        toggle_pin(w, p, tab)
+        reopen(w, p)
+      elseif choice == 'lock' then
+        M.set_locked(id, not M.is_locked(id))
+        reopen(w, p)
+      end
+    end),
+  }, pane)
+end
+
+-- F2: name, color, pin and lock
+function M.options_action()
   return wezterm.action_callback(function(window, pane)
-    local tab = window:active_tab()
-    window:perform_action(act.PromptInputLine {
-      description = 'Tab name (empty = automatic) · Esc cancels',
-      initial_value = tab:get_title(),
-      action = wezterm.action_callback(function(w, p, line)
-        if line == nil then return end
-        tab:set_title(line)
-        color_picker(w, p, tab)
-      end),
-    }, pane)
+    options_menu(window, pane, window:active_tab())
   end)
 end
 
@@ -204,7 +296,7 @@ function M.apply(config)
   wezterm.on('update-status', measure_bar)
   wezterm.on('window-resized', measure_bar)
   config.keys = config.keys or {}
-  table.insert(config.keys, { key = 'F2', mods = 'NONE', action = M.rename_action() })
+  table.insert(config.keys, { key = 'F2', mods = 'NONE', action = M.options_action() })
   table.insert(config.keys, { key = 'F2', mods = 'SHIFT', action = M.color_action() })
 end
 

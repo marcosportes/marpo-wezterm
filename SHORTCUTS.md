@@ -6,21 +6,27 @@
 | `Alt+X` | **SSH host picker** with search (+ local shells and "another host") |
 | `Alt+L` | WezTerm's default launch menu |
 | `Alt+T` | New tab |
-| `Alt+W` | Close tab (always asks for confirmation) |
+| `Alt+W` / `Ctrl+Shift+W` | Close tab (always asks for confirmation; refused if the tab is locked) |
 | `Alt+R` | Reconnect the SSH connection of the current pane (e.g. when the server hangs) |
 | `Alt+I` | Copy the IP, IP:port or ssh command of the active SSH pane |
-| `F2` | Rename tab and pick a color (empty name = automatic) |
+| `F2` | Tab options: rename (empty name = automatic), color, pin, lock |
 | `Shift+F2` | Change only the tab color |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `Alt+1` … `Alt+9` | Go to tab N |
 | `Ctrl+Shift+←/→` | Move the current tab left/right (hold and repeat) |
+
+**Pin** (󰐃) moves the tab to the first positions, right after the ones already pinned;
+pinned and other tabs don't mix when moved. **Lock** (󰌾) makes the close shortcuts show a
+warning instead of closing the tab. A tab can have both, and the session keeps them. The lock
+doesn't stop a middle click on the tab, the command palette, the window's close button, or the
+shell/ssh ending by itself (`exit`).
 
 ## Panes (splits)
 | Shortcut | Action |
 |---|---|
 | `Alt+\` | Split side by side (on an SSH pane, the new pane connects to the same host) |
 | `Alt+-` | Split top/bottom (same SSH behavior) |
-| `Alt+Q` | Close pane |
+| `Alt+Q` | Close pane (refused on the last pane of a locked tab) |
 | `Alt+↑↓` | Switch pane |
 | `Alt+←→` | Switch pane; with no pane on that side, previous/next tab |
 | `Alt+Shift+←↑→↓` | Resize pane |
@@ -64,8 +70,8 @@ pending commit messages. **Yes** runs
 `~/.local/share/wezterm/install`. Offline, up to date, or not a fast-forward
 stays quiet.
 
-On startup WezTerm restores windows, tabs, splits, directories, tab names/colors
-and SSH connections (file: `~/.local/share/wezterm/session.json`).
+On startup WezTerm restores windows, tabs, splits, directories, tab names/colors,
+pins, locks and SSH connections (file: `~/.local/share/wezterm/session.json`).
 
 ## When SSH drops
 Tabs opened with `Alt+X` show: **Enter** reconnect · **q** close tab.
@@ -121,7 +127,7 @@ lua/
     launch_menu.lua         Alt+L menu
   plugins/
     ssh.lua                 reads ~/.ssh/config, Alt+X picker
-    tabs.lua                tab colors and width (12 colors in M.colors), F2/Shift+F2
+    tabs.lua                tab options (name, color, pin, lock) and width, F2/Shift+F2
     session.lua             saves/restores the session, Alt+S, opens maximized (M.start_maximized)
     ssh_info.lua            SSH footer (creates/keeps it) and Alt+I copy
     notify.lua              notification + tab icon on bell in background tabs
